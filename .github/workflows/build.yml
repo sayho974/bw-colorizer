@@ -21,6 +21,7 @@ jobs:
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
       - name: Fetch the colorization model (bundled into the APK, the app itself is offline)
         run: |
+          mkdir -p app/src/main/assets
           curl -fL -o app/src/main/assets/ddcolor_tiny_fp16.tflite \
             https://huggingface.co/AtlasPilotPuppy1/ddcolor-tiny-litert/resolve/main/ddcolor_tiny_fp16.tflite
           echo "bfcf636f337891ad9a877d79d17b71ffcb69ca2223a9e2ce6b08c63511d7c838  app/src/main/assets/ddcolor_tiny_fp16.tflite" | sha256sum -c -
