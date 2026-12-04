@@ -1,0 +1,47 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+      - name: Fetch the colorization model (bundled into the APK, the app itself is offline)
+        run: |
+          curl -fL -o app/src/main/assets/ddcolor_tiny_fp16.tflite \
+            https://huggingface.co/AtlasPilotPuppy1/ddcolor-tiny-litert/resolve/main/ddcolor_tiny_fp16.tflite
+          echo "bfcf636f337891ad9a877d79d17b71ffcb69ca2223a9e2ce6b08c63511d7c838  app/src/main/assets/ddcolor_tiny_fp16.tflite" | sha256sum -c -
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+      - name: Build APK
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Rename APK
+        run: cp app/build/outputs/apk/release/app-release.apk BWColorizer.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BWColorizer-apk
+          path: BWColorizer.apk
+      - name: Publish to Releases
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" || true
+          gh release create latest BWColorizer.apk --repo "$GITHUB_REPOSITORY" \
+            --title "B&W Colorizer (latest)" \
+            --notes "Offline B&W photo colorizer APK. Commit: $GITHUB_SHA" \
+            --target "$GITHUB_SHA"
