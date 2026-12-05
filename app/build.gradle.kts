@@ -1,7 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val ksPropsFile = rootProject.file("keystore.properties")
+val ksProps = Properties().apply {
+    if (ksPropsFile.exists()) ksPropsFile.inputStream().use { load(it) }
+}
+
 android {
     namespace = "com.sayho.bwcolor"
     compileSdk = 34
@@ -9,15 +17,26 @@ android {
         applicationId = "com.sayho.bwcolor"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.0.1"
         ndk { abiFilters += listOf("arm64-v8a") }
     }
     androidResources { noCompress += listOf("tflite") }
+    signingConfigs {
+        if (ksProps.isNotEmpty()) {
+            create("release") {
+                storeFile = rootProject.file(ksProps.getProperty("storeFile"))
+                storePassword = ksProps.getProperty("storePassword")
+                keyAlias = ksProps.getProperty("keyAlias")
+                keyPassword = ksProps.getProperty("keyPassword")
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (ksProps.isNotEmpty()) signingConfigs.getByName("release")
+            else signingConfigs.getByName("debug")
         }
     }
     compileOptions {
