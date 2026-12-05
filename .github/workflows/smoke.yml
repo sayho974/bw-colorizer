@@ -16,7 +16,7 @@ concurrency:
 jobs:
   smoke:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -55,17 +55,22 @@ jobs:
           P=com.sayho.bwcolor
           OUT=smoke-out; mkdir -p $OUT
           adb install -r smoke.apk > $OUT/install.txt 2>&1; cat $OUT/install.txt
+          if ! grep -q Success $OUT/install.txt; then echo "INSTALL FAILED"; exit 1; fi
           adb shell settings put global window_animation_scale 0
           adb logcat -c
           shot(){ adb exec-out screencap -p > $OUT/$1.png; adb exec-out uiautomator dump /dev/tty > $OUT/$1.xml 2>/dev/null; }
           alive(){ if adb shell pidof $P >/dev/null; then echo "alive $1"; else echo "PROCESS DEAD $1"; fi; }
           adb shell am start -n $P/.MainActivity
-          sleep 20; shot 01-launch; alive launch
+          sleep 30; shot 01-launch; alive launch
+          if ! adb shell pidof $P >/dev/null; then echo "APP DID NOT START"; exit 1; fi
           adb shell input keyevent 4; sleep 3; shot 02-after-back; alive after-back
           adb shell am start -n $P/.MainActivity; sleep 10; shot 03-relaunch; alive relaunch
           adb logcat -d > $OUT/logcat.txt 2>&1
           grep -n -E 'FATAL EXCEPTION|AndroidRuntime|ANR in|Process: com.sayho|SIGSEGV|Fatal signal' $OUT/logcat.txt | head -40 > $OUT/crashes.txt
           cat $OUT/crashes.txt
+          if grep -qE 'FATAL EXCEPTION|Process: com.sayho|SIGSEGV|Fatal signal' $OUT/crashes.txt; then echo "CRASH FOUND"; exit 1; fi
+          if ! adb shell pidof $P >/dev/null; then echo "APP DIED"; exit 1; fi
+          echo "SMOKE OK: installed, launched, alive, no crash"
           exit 0
           EOS
 
@@ -79,7 +84,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 33
-          arch: x86_64
+          arch: arm64-v8a
           target: google_apis
           disable-animations: true
           script: bash smoke.sh
