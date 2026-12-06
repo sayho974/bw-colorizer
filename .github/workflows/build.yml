@@ -80,13 +80,13 @@ jobs:
             if gh release create "$TAG" out/BWColorizer-arm64.apk --repo "$GITHUB_REPOSITORY" \
               --title "B&W Colorizer v1.0.1 (build 2)" \
               --notes "B&W Colorizer v1.0.1 (build 2). First proper release build: signed with the permanent SayLoad key, arm64. Fully offline, no INTERNET permission. Commit: $GITHUB_SHA" \
-              --target "$GITHUB_SHA" --latest=false; then
+              --target "$GITHUB_SHA" --latest; then
               echo "published v1.0.1"
               gh release delete latest --yes --cleanup-tag --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || true
               gh release create latest out/BWColorizer-arm64.apk --repo "$GITHUB_REPOSITORY" \
                 --title "B&W Colorizer (latest)" \
                 --notes "Offline B&W photo colorizer APK, signed with the permanent key. Version v1.0.1 (build 2). Commit: $GITHUB_SHA" \
-                --target "$GITHUB_SHA" --latest || true
+                --target "$GITHUB_SHA" --latest=false || true
               exit 0
             fi
             sleep 10
