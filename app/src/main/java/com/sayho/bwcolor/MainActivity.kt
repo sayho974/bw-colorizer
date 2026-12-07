@@ -23,6 +23,7 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -46,6 +47,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var filterBar: SeekBar
     private lateinit var saveBtn: Button
     private lateinit var shareBtn: Button
+    private var settingsRefresh: (() -> Unit)? = null
 
     private var lab: LabImage? = null
     private var previewLab: LabImage? = null
@@ -62,7 +64,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        colorizer = Colorizer(this)
+        colorizer = try {
+            Colorizer(this)
+        } catch (t: Throwable) {
+            CrashReporter.record(this, "STARTUP ERROR", "Colorizer init", t)
+            throw t
+        }
         buildUi()
         // Photo sent to the app from the gallery's Share menu.
         if (intent?.action == Intent.ACTION_SEND) {
@@ -91,8 +98,18 @@ class MainActivity : AppCompatActivity() {
         saveBtn = smallButton("Save") { save(false) }
         shareBtn = smallButton("Share") { save(true) }
         saveBtn.isEnabled = false; shareBtn.isEnabled = false
-        top.addView(open); top.addView(saveBtn); top.addView(shareBtn)
+        val gear = smallButton("\u2699") { showSettings() }
+        gear.contentDescription = "Settings"
+        top.addView(gear)
         root.addView(top)
+
+        val actions = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), dp(2))
+        }
+        actions.addView(open); actions.addView(saveBtn); actions.addView(shareBtn)
+        root.addView(actions)
 
         val stage = FrameLayout(this)
         compare = CompareView(this)
@@ -239,6 +256,7 @@ class MainActivity : AppCompatActivity() {
                     schedule()
                 }
             } catch (t: Throwable) {
+                CrashReporter.record(this, "ERROR", "Colorize photo", t)
                 ui.post { busy("Colorizing failed: ${t.javaClass.simpleName} ${t.message ?: ""}") }
             }
         }
@@ -310,9 +328,91 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             } catch (t: Throwable) {
+                CrashReporter.record(this, "ERROR", if (share) "Share photo" else "Save photo", t)
                 ui.post { Toast.makeText(this, "Save failed: ${t.message}", Toast.LENGTH_LONG).show() }
             }
         }
+    }
+
+    // ---------- settings ----------
+
+    private fun showSettings() {
+        val overlay = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#101014")) }
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(28), dp(16), dp(16))
+        }
+        val head = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        head.addView(TextView(this).apply {
+            text = "Settings"; setTextColor(Color.WHITE); textSize = 20f; typeface = Typeface.DEFAULT_BOLD
+        }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        head.addView(smallButton("Close") { (overlay.parent as? ViewGroup)?.removeView(overlay) })
+        col.addView(head)
+
+        val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(box, LinearLayout.LayoutParams(-1, 0, 1f))
+        settingsRefresh = {
+            box.removeAllViews()
+            fillCrashSection(box)
+        }
+        settingsRefresh?.invoke()
+
+        col.addView(TextView(this).apply {
+            text = "Crash reports stay on this phone. Nothing is uploaded.\nVersion " + versionText()
+            setTextColor(Color.parseColor("#8C8C98")); textSize = 12f
+            setPadding(0, dp(16), 0, 0)
+        })
+
+        overlay.addView(col, FrameLayout.LayoutParams(-1, -1))
+        (window.decorView as ViewGroup).addView(overlay, ViewGroup.LayoutParams(-1, -1))
+    }
+
+    private fun versionText(): String = try {
+        val pi = packageManager.getPackageInfo(packageName, 0)
+        val code = if (Build.VERSION.SDK_INT >= 28) pi.longVersionCode else pi.versionCode.toLong()
+        "${pi.versionName} ($code)"
+    } catch (t: Throwable) {
+        "?"
+    }
+
+    private fun fillCrashSection(parent: LinearLayout) {
+        val report = CrashReporter.pending(this)
+        parent.addView(TextView(this).apply {
+            text = "Crash report"; setTextColor(Color.WHITE); textSize = 16f; typeface = Typeface.DEFAULT_BOLD
+            setPadding(0, dp(22), 0, 0)
+        })
+        parent.addView(TextView(this).apply {
+            text = if (report != null) "A crash report from the last crash is saved on this phone."
+            else "No crash report saved."
+            setTextColor(Color.parseColor("#B8B8C4")); textSize = 13f
+            setPadding(0, dp(6), 0, dp(10))
+        })
+        if (report == null) return
+        val scroll = ScrollView(this).apply { setBackgroundColor(Color.parseColor("#17171E")) }
+        scroll.addView(TextView(this).apply {
+            text = report; setTextColor(Color.parseColor("#B8B8C4")); textSize = 11f
+            typeface = Typeface.MONOSPACE; setPadding(dp(10), dp(10), dp(10), dp(10))
+        })
+        parent.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(12), 0, 0)
+        }
+        row.addView(smallButton("Share report") {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, "B&W Colorizer crash report")
+                putExtra(Intent.EXTRA_TEXT, report)
+            }
+            runCatching { startActivity(Intent.createChooser(send, "Send report")) }
+        })
+        row.addView(smallButton("Delete report") {
+            CrashReporter.clear(this)
+            Toast.makeText(this, "Crash report deleted", Toast.LENGTH_SHORT).show()
+            settingsRefresh?.invoke()
+        })
+        parent.addView(row)
     }
 
     override fun onDestroy() {
